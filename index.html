@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a1d38">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Bir kış gecesinde eş taşları birleştir, 11 anının kilidini aç. Fotoğraflarla kendi 2048 masalını hazırla.">
+<meta name="description" content="Sana özel bir kış masalı. Taşları birleştir, anılarımızı keşfet.">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="preload" as="image" fetchpriority="high" media="(max-aspect-ratio:1/1)" href="assets/cover-m.webp">
 <link rel="preload" as="image" fetchpriority="high" media="not all and (max-aspect-ratio:1/1)" href="assets/cover.webp">
-<title>Kış Masalı · 2048</title>
+<title>Kış Masalı · Sana özel</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23092242' rx='7'/%3E%3Ctext x='3' y='25' font-size='26' fill='%23ffda99'%3E%E2%9D%84%3C/text%3E%3C/svg%3E">
 <style id="css">@font-face{font-family:Masal;src:url("assets/CormorantGaramond_700Bold.woff");font-weight:700;font-display:swap}
 @font-face{font-family:Masal;src:url("assets/CormorantGaramond_700Bold_Italic.woff");font-weight:700;font-style:italic;font-display:swap}
@@ -409,9 +411,8 @@ body.locked main,body.locked header,body.locked .help,body.locked #scene{display
 </style>
 </head>
 <body class="locked">
-<script id="maker" type="application/json">{"id":"084f095ddfcbe0e1805bc0e25947b33f","v":2,"iter":600000,"salt":"50OkqQH0b/4USOD44sZQ3w==","iv":"jmRjyJcA78RCcuRt","ct":"TvNAki8Ma25BndpGXS3QRXgHbY+zAcVxvOkeYCLadz0h5Ya3EtSzFHlr4sHpnFM="}</script>
 <script id="assets" type="application/json">{"1.mp3":"assets/1.mp3","1024.webp":"assets/1024.webp","128.webp":"assets/128.webp","16.webp":"assets/16.webp","2.mp3":"assets/2.mp3","2.webp":"assets/2.webp","2048.webp":"assets/2048.webp","256.webp":"assets/256.webp","3.mp3":"assets/3.mp3","32.webp":"assets/32.webp","4.webp":"assets/4.webp","512.webp":"assets/512.webp","64.webp":"assets/64.webp","8.webp":"assets/8.webp","CormorantGaramond_700Bold.woff":"assets/CormorantGaramond_700Bold.woff","CormorantGaramond_700Bold_Italic.woff":"assets/CormorantGaramond_700Bold_Italic.woff","DMSans_400Regular.woff":"assets/DMSans_400Regular.woff","DMSans_700Bold.woff":"assets/DMSans_700Bold.woff","Lora_700Bold.woff":"assets/Lora_700Bold.woff","cover-m.webp":"assets/cover-m.webp","cover.webp":"assets/cover.webp","licenses.txt":"assets/licenses.txt","mistletoe.webp":"assets/mistletoe.webp","night.webp":"assets/night.webp?v=scene2","orchid.webp":"assets/orchid.webp","peony.webp":"assets/peony.webp","rose.webp":"assets/rose.webp","vertical.webp":"assets/vertical.webp?v=scene2","watchers.webp":"assets/watchers.webp"}</script>
-<script id="gift" type="application/json">null</script>
+<script id="gift" type="application/json">{"id":"a442155f2591d6b89a1ef95021914a5c","v":2,"iter":600000,"salt":"mnqJ1oPrRYYnCuJJMsHasw==","iv":"K/U/tGmETWTgDmQZ","parts":["album/ca2a78bea821e2-01.bin","album/ca2a78bea821e2-02.bin","album/ca2a78bea821e2-03.bin","album/ca2a78bea821e2-04.bin","album/ca2a78bea821e2-05.bin","album/ca2a78bea821e2-06.bin","album/ca2a78bea821e2-07.bin","album/ca2a78bea821e2-08.bin","album/ca2a78bea821e2-09.bin"],"partSize":1200000,"bytes":10643505,"hash":"ca2a78bea821e2fc4474ee396f76ede579275480dec456d8a1fb73045a5f1273"}</script>
 <script id="source">
 'use strict';
 // Immutable turn results keep undo, animation and daily replays in sync.
@@ -559,7 +560,7 @@ const Vault = (() => {
     check(password);
     if (vault?.v !== v || vault.iter !== iter || typeof vault.id !== "string" ||
         !/^[a-f0-9]{32}$/.test(vault.id) || vault.salt?.length !== 24 || vault.iv?.length !== 16) invalid();
-    const salt = decode(vault.salt), iv = decode(vault.iv), ct = decode(vault.ct);
+    const salt = decode(vault.salt), iv = decode(vault.iv), ct = vault.ct instanceof Uint8Array ? vault.ct : decode(vault.ct);
     if (salt.length !== 16 || iv.length !== 12 || ct.length < 16) invalid();
     const aes = await key(password, salt, "decrypt");
     const data = await api.subtle.decrypt(params(vault.id, iv), aes, ct);
@@ -1393,6 +1394,56 @@ function positionPainting(){
  albumRect=painting.getBoundingClientRect();
  if(opening&&$('#mounted'))mountPhotos()
 }
+// The envelope contains encrypted binary parts only. The password never leaves the browser.
+let pendingGift=null,receivedGift=null,completeBytes=0;
+const readyParts=new Set();
+function loadingLabel(){
+ const b=$('#openAlbum');
+ if(!b?.disabled||opening)return;
+ const label=$('#openAlbum span');
+ label.textContent=completeBytes===gift.bytes?'Açılıyor…':'Yükleniyor · %'+Math.floor(100*completeBytes/gift.bytes)
+}
+async function downloadAlbum(){
+ if(!receivedGift)receivedGift=new Uint8Array(gift.bytes);
+ let cursor=0,failed=false;
+ async function next(){
+  while(cursor<gift.parts.length){
+   const index=cursor++;
+   if(readyParts.has(index))continue;
+   const start=gift.partSize*index, len=Math.min(gift.partSize,gift.bytes-start);
+   for(let retry=0;retry<2;retry++){
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
+    try{
+     const r=await fetch(gift.parts[index],{credentials:'omit',mode:'same-origin',signal:controller.signal,cache:retry?'reload':'default'});
+     if(!r.ok)throw Error('missing');
+     const chunk=new Uint8Array(await r.arrayBuffer());
+     if(chunk.byteLength!==len)throw Error('incomplete');
+     receivedGift.set(chunk,start);
+     readyParts.add(index);completeBytes+=len;
+     loadingLabel();break
+    }catch{
+     if(retry)failed=true
+    }finally{clearTimeout(timeout)}
+   }
+  }
+ }
+ await Promise.all([next(),next(),next()]);
+ if(failed||readyParts.size!==gift.parts.length)throw Error('album-network');
+ const check=await crypto.subtle.digest('SHA-256',receivedGift);
+ if(Array.from(new Uint8Array(check),x=>x.toString(16).padStart(2,'0')).join('')!==gift.hash){
+  releaseAlbum();throw Error('album-network')
+ }
+ return receivedGift
+}
+function prepareAlbum(){
+ if(!pendingGift)pendingGift=downloadAlbum().catch(err=>{pendingGift=null;throw err});
+ return pendingGift
+}
+function releaseAlbum(){
+ pendingGift=receivedGift=null;completeBytes=0;readyParts.clear()
+}
+
+
 function lockedView(){
  const body=document.body;
  body.classList.add('locked');
@@ -1412,7 +1463,7 @@ function lockedView(){
     <input type="password" id="album-password" placeholder="${gift?'Hediye şifreni gir':'Albüm şifreni gir'}" aria-label="${gift?'Hediye şifresi':'Albüm şifresi'}" aria-describedby="lockError" maxlength="200" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
     <button type="button" id="see" aria-label="Şifreyi göster" aria-pressed="false">${eye(false)}</button>
    </div>
-   <button type="submit" id="openAlbum">${icon('glint',16)}<span>Albümü Aç</span>${icon('glint',16)}</button>
+   <button type="submit" id="openAlbum" aria-live="polite">${icon('glint',16)}<span>Albümü Aç</span>${icon('glint',16)}</button>
    <span role="alert" id="lockError"></span>
   </form>
  </div>
@@ -1440,6 +1491,7 @@ function lockedView(){
   spawnShootingStar(e.clientX,e.clientY);burst(e.clientX,e.clientY,18)
  });
  const pass=$('#album-password');
+ pass.addEventListener('focus',()=>{if(globalThis.crypto?.subtle)prepareAlbum().catch(()=>{})},{once:true});
  pass.oninput=()=>{$('#lockError').textContent='';pass.removeAttribute('aria-invalid')};
  $('#unlockForm').onsubmit=unlockAlbum;
  window.addEventListener('resize',positionPainting);shootAt=performance.now()+520
@@ -1456,7 +1508,11 @@ async function unlockAlbum(e){
  let verified=false;
  try{
   if(gift){
-   const opened=await Vault.open(gift,pw);verified=true;
+   if(!globalThis.crypto?.subtle)throw Error('webcrypto');
+   loadingLabel();
+   const encrypted=await prepareAlbum();
+   const opened=await Vault.open({...gift,ct:encrypted},pw);
+   releaseAlbum();verified=true;
    if(!validAlbum(opened))throw Error('format');
    album=opened;
    if(album.song&&!Object.keys(state.runs).length)state.track=3;
@@ -1469,7 +1525,9 @@ async function unlockAlbum(e){
    verified=true;await readPersonal(pw)
   }
  }catch(err){
-  if(verified&&!gift&&err.message==='previous-pass'){
+  if(err.message==='album-network'){
+   msg.textContent='Albüm yüklenemedi. Bağlantını kontrol edip tekrar dene.'
+  }else if(verified&&!gift&&err.message==='previous-pass'){
    const retry=!!rekeyPass;
    if(!retry)rekeyPass=pw;
    input.value='';input.type='password';input.placeholder='Önceki albüm şifren';
@@ -1477,9 +1535,10 @@ async function unlockAlbum(e){
    $('#see').innerHTML=eye(false);$('#see').setAttribute('aria-pressed','false');$('#see').setAttribute('aria-label','Şifreyi göster');
    msg.textContent=retry?'Önceki şifre eşleşmedi. Kayıt korundu.':'Bu cihazdaki albümü taşımak için eski şifreni gir.'
   }else msg.textContent=!globalThis.crypto?.subtle?'Güncel bir tarayıcıda güvenli bağlantıyla aç.':verified?'Kayıtlı albüm açılamadı. Verilerin korunuyor.':'Şifre eşleşmedi. Tekrar dene.';
-  input.setAttribute('aria-invalid','true');input.readOnly=false;button.disabled=false;$('#see').disabled=false;$('#openAlbum span').textContent=rekeyPass?'Albümü Taşı':'Albümü Aç';
-  if(state.motion)form.animate([{transform:'translateX(0)'},{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'translateX(-3px)'},{transform:'translateX(0)'}],{duration:260});
-  input.focus({preventScroll:true});input.select();return
+  if(err.message!=='album-network')input.setAttribute('aria-invalid','true');
+  input.readOnly=false;button.disabled=false;$('#see').disabled=false;$('#openAlbum span').textContent=err.message==='album-network'?'Tekrar dene':rekeyPass?'Albümü Taşı':'Albümü Aç';
+  if(state.motion&&err.message!=='album-network')form.animate([{transform:'translateX(0)'},{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'translateX(-3px)'},{transform:'translateX(0)'}],{duration:260});
+  if(err.message==='album-network')button.focus({preventScroll:true});else{input.focus({preventScroll:true});input.select()}return
  }finally{pw=''}
  input.value='';input.blur();opening=true;form.inert=true;
  selectSong(Math.min(state.track,tracks().length-1),false);
