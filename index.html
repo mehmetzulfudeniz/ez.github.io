@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Sana özel bir kış masalı. Taşları birleştir, anılarımızı keşfet.">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://kis-masali-muzik.mehmetzulfudeniz.chatgpt.site; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob: data: https://kis-masali-muzik.mehmetzulfudeniz.chatgpt.site; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="preload" as="image" fetchpriority="high" media="(max-aspect-ratio:1/1)" href="assets/cover-m.webp">
 <link rel="preload" as="image" fetchpriority="high" media="not all and (max-aspect-ratio:1/1)" href="assets/cover.webp">
 <title>Kış Masalı · Sana özel</title>
@@ -408,6 +408,11 @@ body.locked main,body.locked header,body.locked .help,body.locked #scene{display
 @media(max-width:760px) and (orientation:landscape) and (max-height:465px){
  #entrance .intro,#entrance #greeting{left:19vw;top:46%}
 }
+
+#mixTracks{max-height:clamp(164px,40dvh,410px);overflow:auto;overscroll-behavior:contain;padding:2px}
+#mixTracks .choice span,#trackTitle{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+#mixTracks .choice svg,#mixTracks .choice>small{flex-shrink:0}
+.emptyMix,#mixNote{color:#ceddf5;text-align:center;display:block;font-size:14px;margin:10px auto;line-height:1.45}
 </style>
 </head>
 <body class="locked">
@@ -623,7 +628,7 @@ const today=()=>{let d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*
 const challenge=()=>[64,128,256,128,64,256,128][new Date().getDay()];
 const goalHit=()=>state.days.includes(today());
 const audioEl=new Audio();
-const tracks=()=>[['İlk Kar','Piyano ve çelesta','1:31',assets['1.mp3']],['Işıkların Altında','Yaylılar ve arp','1:36',assets['2.mp3']],['İki Fincan','Klasik gitar ve caz','1:47',assets['3.mp3']],...(album.song?[[album.song.name,'Kendi müziğin','',album.song.src]]:[])];
+
 const safeImage=url=>/^data:image\/(jpeg|webp|png);base64,[a-zA-Z0-9+/=]+$/.test(url);
 const prefReduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const root=document.documentElement;
@@ -958,36 +963,176 @@ function chime(v){
  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(.055*state.volume+.0001,t+.015);
  a.gain.exponentialRampToValueAtTime(.0001,t+.29);o.connect(a).connect(c.destination);o.start(t);o.stop(t+.31);
 }
-function showPlayer(){
- $('#trackTitle').textContent=tracks()[track][0];
- const b=$('.playbtn');b.innerHTML=icon(playing?'pause':'play',15);
- b.setAttribute('aria-label',b.title=playing?'Duraklat':'Müziği başlat');$('.musicbox').classList.toggle('playing',playing);
+// The playlist is independent of the encrypted album. Only catalog IDs and public audio
+// metadata are synchronized. The game, unlock key, selected volume and play state stay local.
+const musicEndpoint='https://kis-masali-muzik.mehmetzulfudeniz.chatgpt.site/';
+const musicDelay=8000;
+const originalMix={version:1,revision:'factory',items:['kar','isik','fincan','hediye'].map(id=>({id}))};
+const mixKey='kis.playlist.1.'+gift.id;
+let activeMix=originalMix,mixTimer=null,syncingMix=false,syncFailures=0,mixState='',playerReady=false;
+let seq=0,advanceAfterEmpty=false,loadingSong=false;
+const builtins=['kar','isik','fincan','hediye'];
+function normalMix(source){
+ if(!source||source.version!==1||typeof source.revision!=='string'||!source.revision.length||source.revision.length>96||!Array.isArray(source.items)||source.items.length>20)throw Error('mix');
+ const seen=new Set();
+ const items=source.items.map(item=>{
+  const id=item?.id;
+  if(typeof id!=='string'||seen.has(id))throw Error('id');
+  seen.add(id);
+  if(builtins.includes(id))return {id};
+  const ext=item.ext||'mp3';
+  if(!/^[0-9a-f]{32}$/.test(id)||!['mp3','ogg','wav','m4a'].includes(ext)||typeof item.title!=='string'||item.title.length>160||!item.title.trim())throw Error('track');
+  return {id,title:item.title.trim(),ext,seconds:Math.max(0,Math.min(86400,Math.round(Number(item.seconds)||0)))}
+ });
+ return {version:1,revision:source.revision,items}
+}
+function songUrl(item){return musicEndpoint+'audio/'+item.id+'.'+item.ext}
+function tracks(){
+ const built={
+  kar:['İlk Kar','Piyano ve çelesta','1:31',assets['1.mp3'],'kar'],
+  isik:['Işıkların Altında','Yaylılar ve arp','1:36',assets['2.mp3'],'isik'],
+  fincan:['İki Fincan','Klasik gitar ve caz','1:47',assets['3.mp3'],'fincan'],
+  hediye:album.song?[album.song.name,'Sana özel','',album.song.src,'hediye']:null
+ };
+ return activeMix.items.map(x=>{
+  if(builtins.includes(x.id))return built[x.id];
+  const d=x.seconds?Math.floor(x.seconds/60)+':'+String(x.seconds%60).padStart(2,'0'):'';
+  return [x.title,'Senin için eklendi',d,songUrl(x),x.id]
+ }).filter(Boolean)
+}
+function startMusic(){
+ const list=tracks();
+ const wanted=state.songId||(!Object.keys(state.runs).length&&album.song?'hediye':builtins[state.track]);
+ const found=list.findIndex(t=>t[4]===wanted);
+ playerReady=true;
+ selectSong(found<0?0:found,state.volume>0&&!state.musicPaused);
+ syncMix()
+}
+function renderTracks(){
+ const list=tracks();
+ return list.length?list.map(([name,desc,time],i)=>button('select:'+i,`<span>${esc(name)}<small>${esc(desc)}</small></span><small>${esc(time)}</small>`,'play','track choice')).join(''):'<p class="emptyMix">Listede henüz parça yok. Yeni parçalar burada görünecek.</p>'
+}
+function syncNote(){
+ if(panel.dataset.view!=='music')return;
+ const label=$('#mixNote');if(label)label.textContent=mixState
+}
+function updateListView(){
  if(panel.dataset.view==='music'){
-  $$('.track').forEach((el,i)=>{el.classList.toggle('chosen',track===i);el.firstElementChild.outerHTML=icon(playing&&track===i?'pause':'play',18)});
-  $('#mainPlay').innerHTML=icon(playing?'pause':'play');$('#mainPlay').setAttribute('aria-label',playing?'Duraklat':'Başlat')
+  const target=$('#mixTracks');if(target)target.innerHTML=renderTracks();
+  const err=$('#audioStatus');if(err)err.textContent='';
+  syncNote()
+ }
+ showPlayer()
+}
+function showPlayer(){
+ const list=tracks(),current=list[track],idle=!current;
+ $('#trackTitle').textContent=current?.[0]||'Müzik';
+ const b=$('.playbtn'),running=!idle&&playing;
+ b.innerHTML=icon(running?'pause':'play',15);b.disabled=idle;
+ b.setAttribute('aria-label',b.title=idle?'Listede parça yok':running?'Duraklat':'Müziği başlat');
+ $('.musicbox').classList.toggle('playing',running);
+ if(panel.dataset.view==='music'){
+  $$('.track').forEach((el,i)=>{el.classList.toggle('chosen',track===i);el.firstElementChild.outerHTML=icon(running&&track===i?'pause':'play',18)});
+  const btn=$('#mainPlay');btn.innerHTML=icon(running?'pause':'play');btn.setAttribute('aria-label',running?'Duraklat':'Başlat');btn.disabled=idle;
+  $$('.player button').forEach(el=>el.disabled=idle)
  }
 }
+function saveTrack(index,id){
+ track=index;state.track=index;state.songId=id||'';saveState()
+}
 function selectSong(i,play){
- const list=tracks();track=(i+list.length)%list.length;state.track=track;
- audioEl.pause();audioEl.preload='none';audioEl.src=list[track][3];audioEl.volume=state.volume;
- saveState();showPlayer();if(play)playAudio()
+ const list=tracks();seq++;loadingSong=false;
+ playing=false;audioEl.pause();
+ if(!list.length){
+  saveTrack(0,'');audioEl.removeAttribute('src');audioEl.load();showPlayer();return
+ }
+ const index=((i%list.length)+list.length)%list.length;
+ saveTrack(index,list[index][4]);audioEl.preload='none';audioEl.volume=state.volume;
+ audioEl.src=list[index][3];
+ showPlayer();if(play)return playAudio()
+}
+function playerError(){
+ const err=$('#audioStatus'),s='Parça çalınamadı. Tekrar dene veya başka bir parça seç.';
+ if(err)err.textContent=s;else toast(s)
 }
 async function playAudio(){
- try{await audioEl.play()}catch(e){if(e.name!=='AbortError'){const err=$('#audioStatus');if(err)err.textContent='Müzik başlatılamadı. Başka bir parça dene.';else toast('Müzik başlatılamadı. Müzik listesinden başka bir parça dene.')}}
+ if(!tracks().length)return;
+ const token=seq;loadingSong=true;
+ try{await audioEl.play()}
+ catch(e){if(token===seq&&e.name!=='AbortError')playerError()}
+ finally{if(token===seq)loadingSong=false}
+}
+function applyMix(input){
+ const mix=normalMix(input);
+ if(mix.revision===activeMix.revision&&JSON.stringify(mix.items)===JSON.stringify(activeMix.items))return;
+ const old=tracks(),id=old[track]?.[4],wasPlaying=old.length>0&&(!audioEl.paused||loadingSong);
+ activeMix=mix;
+ try{localStorage.setItem(mixKey,JSON.stringify(mix))}catch{}
+ if(locked&&!playerReady)return;
+ const list=tracks(),pos=list.findIndex(t=>t[4]===id);
+ if(pos!==-1){
+  saveTrack(pos,id)
+ }else if(!list.length){
+  if(old.length)advanceAfterEmpty=wasPlaying&&!state.musicPaused;
+  selectSong(0,false)
+ }else{
+  const order=old.slice(track+1).concat(old.slice(0,track));
+  const next=order.find(t=>list.some(r=>r[4]===t[4]));
+  const nextIndex=next?list.findIndex(t=>t[4]===next[4]):0;
+  const resume=(wasPlaying||(!old.length&&advanceAfterEmpty))&&!state.musicPaused;
+  advanceAfterEmpty=false;selectSong(nextIndex,resume)
+ }
+ updateListView()
+}
+async function syncMix(){
+ clearTimeout(mixTimer);
+ if(syncingMix||document.hidden||!gift)return;
+ syncingMix=true;
+ const ctrl=new AbortController(),stop=setTimeout(()=>ctrl.abort(),11000);
+ try{
+  const url=musicEndpoint+'playlist.json';
+  const r=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
+  if(!r.ok)throw Error('network');
+  const raw=await r.text();if(raw.length>18000)throw Error('size');
+  applyMix(JSON.parse(raw));syncFailures=0;
+  mixState='Liste güncel'
+ }catch{
+  syncFailures=Math.min(3,syncFailures+1);
+  mixState='Son liste kullanılıyor. Bağlantı yeniden denenecek.'
+ }finally{
+  clearTimeout(stop);syncingMix=false;syncNote();
+  if(!document.hidden&&playerReady)mixTimer=setTimeout(syncMix,Math.min(90000,musicDelay*2**syncFailures))
+ }
+}
+function initMix(){
+ try{const stored=localStorage.getItem(mixKey);if(stored)activeMix=normalMix(JSON.parse(stored))}catch{}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(mixTimer);else if(playerReady)syncMix()});
+ window.addEventListener('online',()=>{if(playerReady)syncMix()});
+ window.addEventListener('pagehide',()=>clearTimeout(mixTimer));
+ const pass=$('#album-password');pass.addEventListener('focus',syncMix,{once:true})
 }
 audioEl.onplaying=()=>{playing=true;showPlayer();if($('#audioStatus'))$('#audioStatus').textContent=''};
 audioEl.onpause=()=>{playing=false;showPlayer()};
-audioEl.onended=()=>selectSong(track+1,true);
-actions.play=()=>audioEl.paused?playAudio():audioEl.pause();
-actions.select=i=>+i===track?actions.play():selectSong(+i,true);
-actions.prev=()=>selectSong(track-1,true);
-actions.next=()=>selectSong(track+1,true);
-actions.music=()=>{
- dialog('music','Kış melodileri',`<div class="options">${tracks().map(([name,desc,time],i)=>button('select:'+i,`<span>${esc(name)}<small>${desc}</small></span><small>${time}</small>`,'play','track choice')).join('')}</div>
- <div class="row center player">${circle('prev','prev','Önceki parça')}${button('play','','play','circle primary','id="mainPlay" aria-label="Başlat"')}${circle('next','next','Sonraki parça')}</div>
- <div class="row">${icon('volume')}<input id="vol" aria-label="Ses seviyesi" type="range" value="${state.volume}" min="0" max="1" step=".01"></div><small class="status" id="audioStatus"></small>`);
- $('#vol').oninput=e=>{state.volume=audioEl.volume=Number(e.target.value);saveState()};showPlayer()
+audioEl.onended=()=>{if(tracks().length&&!state.musicPaused)selectSong(track+1,true)};
+actions.play=()=>{
+ if(!tracks().length)return;
+ state.musicPaused=!audioEl.paused;
+ if(state.musicPaused){loadingSong=false;audioEl.pause()}else playAudio();
+ saveState()
 };
+function manualTrack(i){if(!tracks().length)return;state.musicPaused=false;return selectSong(i,true)}
+actions.select=i=>+i===track?actions.play():manualTrack(+i);
+actions.prev=()=>manualTrack(track-1);
+actions.next=()=>manualTrack(track+1);
+actions.music=()=>{
+ dialog('music','Kış melodileri',`<div id="mixTracks" class="options">${renderTracks()}</div>
+ <div class="row center player">${circle('prev','prev','Önceki parça')}${button('play','','play','circle primary','id="mainPlay" aria-label="Başlat"')}${circle('next','next','Sonraki parça')}</div>
+ <div class="row">${icon('volume')}<input id="vol" aria-label="Ses seviyesi" type="range" value="${state.volume}" min="0" max="1" step=".01"></div>
+ <small id="mixNote" class="minor"></small><small class="status" role="status" id="audioStatus"></small>`);
+ $('#vol').oninput=e=>{state.volume=audioEl.volume=Number(e.target.value);saveState()};
+ syncNote();showPlayer()
+};
+
 actions.settings=()=>{
  dialog('settings','Ayarlar',`${[['snow','Kar yağışı'],['motion','Hareket ve parıltılar'],['fx','Birleşme sesleri'],['large','Büyük sayılar']].map(([k,t])=>`<label class="switch">${t}<input type="checkbox" data-pref="${k}" ${state[k]?'checked':''}></label>`).join('')}
  <div class="row center spaced">${button('music','Müzik','note','btn')}${button('help','Nasıl oynanır?','help','btn')}</div>
@@ -1541,8 +1686,7 @@ async function unlockAlbum(e){
   if(err.message==='album-network')button.focus({preventScroll:true});else{input.focus({preventScroll:true});input.select()}return
  }finally{pw=''}
  input.value='';input.blur();opening=true;form.inert=true;
- selectSong(Math.min(state.track,tracks().length-1),false);
- if(state.volume>0)playAudio();
+ startMusic();
  // Fetch gameplay art while the illustrated book opens, after authentication.
  const preload=new Set();
  const watchArt=$('#watchArt');
@@ -1685,7 +1829,7 @@ function startGame(){
  setMode(state.mode);updateAlbum(false);applyPrefs()
 }
 function init(){
- loadState();lockedView();applyPrefs()
+ loadState();lockedView();applyPrefs();initMix()
 }
 init();
 
